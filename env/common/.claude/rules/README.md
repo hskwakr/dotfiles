@@ -25,8 +25,9 @@ rules/
 ```
 
 - **common/** contains universal principles — no language-specific code examples.
-- **custom/** holds rules that are not part of the upstream set. `~/.claude/CLAUDE.md`
-  imports these directly, alongside the ones it picks from `common/`.
+- **custom/** holds rules that are not part of the upstream set.
+- Files in `common/` and `custom/` have no `paths`, so they load in every session
+  whether or not `~/.claude/CLAUDE.md` imports them.
 - **Language directories** extend the common rules with framework-specific patterns, tools, and code examples. Each file references its common counterpart.
 
 ## Installation
@@ -41,9 +42,11 @@ git clone https://github.com/hskwakr/dotfiles.git
 
 `install.sh` symlinks file by file, so `~/.claude/rules/<lang>/<file>.md` points
 back at the repo. There is no per-language install step: every directory is
-placed, and `~/.claude/CLAUDE.md` decides which ones are loaded into every
-session (only `common/` and `custom/`; language directories are imported by the
-projects that need them).
+placed. Claude Code loads a rule without `paths` frontmatter in every session,
+and a rule with `paths` only when it works with a matching file under the
+session's primary working directory, so every file in a language directory needs
+`paths`. For files in another repository, start Claude Code there or move the
+session with `/cd`.
 
 > **Editing a rule edits the repo.** `~/.claude/rules/` holds symlinks, so a
 > change made there is a change to the dotfiles working tree. Commit it on the
@@ -55,7 +58,7 @@ any depth — so it is repo-side documentation only.
 ## Rules vs Skills
 
 - **Rules** define standards, conventions, and checklists that apply broadly (e.g., "80% test coverage", "no hardcoded secrets").
-- **Skills** (`skills/` directory) provide deep, actionable reference material for specific tasks (e.g., `python-patterns`, `golang-testing`).
+- **Skills** (`skills/` directory) provide deep, actionable reference material for specific tasks (e.g., `playwright-cli`, `pr`).
 
 Language-specific rule files reference relevant skills where appropriate. Rules tell you *what* to do; skills tell you *how* to do it.
 
@@ -70,8 +73,12 @@ To add support for a new language (e.g., `rust/`):
    - `patterns.md` — language-specific design patterns
    - `hooks.md` — PostToolUse hooks for formatters, linters, type checkers
    - `security.md` — secret management, security scanning tools
-3. Each file should start with:
+3. Each file should start with (adjust the glob to the language):
    ```
+   ---
+   paths:
+     - "**/*.rs"
+   ---
    > This file extends [common/xxx.md](../common/xxx.md) with <Language> specific content.
    ```
 4. Reference existing skills if available, or create new ones under `skills/`.
@@ -90,9 +97,3 @@ When language-specific rules and common rules conflict, **language-specific rule
 `common/coding-style.md` recommends immutability as a default principle. A language-specific `golang/coding-style.md` can override this:
 
 > Idiomatic Go uses pointer receivers for struct mutation — see [common/coding-style.md](../common/coding-style.md) for the general principle, but Go-idiomatic mutation is preferred here.
-
-### Common rules with override notes
-
-Rules in `rules/common/` that may be overridden by language-specific files are marked with:
-
-> **Language note**: This rule may be overridden by language-specific rules for languages where this pattern is not idiomatic.
