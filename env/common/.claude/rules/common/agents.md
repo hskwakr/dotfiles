@@ -6,26 +6,11 @@
 |-------|---------|-------------|
 | security-reviewer | Security analysis | Before commits |
 
-## Parallel Task Execution
+## Delegating to Subagents
 
-ALWAYS use parallel Task execution for independent operations:
+Each subagent re-establishes context and reports back, and you then read its report. Delegate when the payoff clearly exceeds that overhead.
 
-```markdown
-# GOOD: Parallel execution
-Launch 3 agents in parallel:
-1. Agent 1: Security analysis of auth module
-2. Agent 2: Performance review of cache system
-3. Agent 3: Type checking of utilities
-
-# BAD: Sequential when unnecessary
-First agent 1, then agent 2, then agent 3
-```
-
-## Multi-Perspective Analysis
-
-For complex problems, use split role sub-agents:
-- Factual reviewer
-- Senior engineer
-- Security expert
-- Consistency reviewer
-- Redundancy checker
+- Use subagents for large, independent tracks, such as a wide multi-file investigation or unrelated modules.
+- Work directly when a handful of tool calls would finish the job, and when checking your own work. Reviews that the user, a skill, or the security rules ask for still run.
+- Prefer one subagent over several when one is enough. When you launch several for independent work, send them in one message.
+- Brief each one precisely the first time.
