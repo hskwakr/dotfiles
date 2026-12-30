@@ -59,16 +59,11 @@ Before marking code complete:
 
 ## Agent Usage
 
-Use these agents for code review:
+When one of the Security Review Triggers above applies, use:
 
 | Agent | Purpose |
 |-------|---------|
-| **code-reviewer** | General code quality, patterns, best practices |
 | **security-reviewer** | Security vulnerabilities, OWASP Top 10 |
-| **typescript-reviewer** | TypeScript/JavaScript specific issues |
-| **python-reviewer** | Python specific issues |
-| **go-reviewer** | Go specific issues |
-| **rust-reviewer** | Rust specific issues |
 
 ## Review Workflow
 
@@ -78,7 +73,6 @@ Use these agents for code review:
 3. Review code quality checklist
 4. Run relevant tests
 5. Verify coverage >= 80%
-6. Use appropriate agent for detailed review
 ```
 
 ## Common Issues to Catch

@@ -16,7 +16,7 @@
 
 ## カスタムルール（自分専用）
 
-`~/.claude/rules/common/` は upstream 由来の資産をそのまま保つ層なので、
+`~/.claude/rules/common/` は upstream 由来の層で、実態と合わない記述はここで直接直す。
 自分で追加するルールは `~/.claude/rules/custom/` 配下に置き、ここから import する。
 
 @rules/custom/playwright-route.md

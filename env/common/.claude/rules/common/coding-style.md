@@ -1,8 +1,8 @@
 # Coding Style
 
-## Immutability (CRITICAL)
+## Immutability
 
-ALWAYS create new objects, NEVER mutate existing ones:
+Create new objects instead of mutating existing ones:
 
 ```
 // Pseudocode
@@ -34,7 +34,7 @@ Rationale: Immutable data prevents hidden side effects, makes debugging easier, 
 
 ## File Organization
 
-MANY SMALL FILES > FEW LARGE FILES:
+Prefer many small files over a few large ones:
 - High cohesion, low coupling
 - 200-400 lines typical, 800 max
 - Extract utilities from large modules
@@ -42,7 +42,7 @@ MANY SMALL FILES > FEW LARGE FILES:
 
 ## Error Handling
 
-ALWAYS handle errors comprehensively:
+Handle errors comprehensively:
 - Handle errors explicitly at every level
 - Provide user-friendly error messages in UI-facing code
 - Log detailed error context on the server side
@@ -50,7 +50,7 @@ ALWAYS handle errors comprehensively:
 
 ## Input Validation
 
-ALWAYS validate at system boundaries:
+Validate at system boundaries:
 - Validate all user input before processing
 - Use schema-based validation where available
 - Fail fast with clear error messages
