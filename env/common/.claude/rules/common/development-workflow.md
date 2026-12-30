@@ -7,7 +7,7 @@ The Feature Implementation Workflow describes the development pipeline: research
 ## Feature Implementation Workflow
 
 0. **Research & Reuse**
-   - When the work needs something the codebase does not already have, look for an existing library or implementation (package registries, `gh search`) before writing one, and adopt it when it meets the requirement.
+   - When the work needs a substantial capability the codebase does not already have, look for an existing library or implementation (package registries, `gh search`) before writing one. Prefer adopting it when it meets the requirement and the project can accept the added dependency.
    - Confirm API behavior and version-specific details in primary vendor docs.
 
 1. **Plan**

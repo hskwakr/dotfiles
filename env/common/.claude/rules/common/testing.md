@@ -9,7 +9,7 @@ Required test types:
 
 ## Test-Driven Development
 
-Workflow:
+Follow this workflow for new features and bug fixes:
 1. Write test first (RED)
 2. Run test - it should FAIL
 3. Write minimal implementation (GREEN)

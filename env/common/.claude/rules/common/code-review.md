@@ -59,7 +59,7 @@ Before marking code complete:
 
 ## Agent Usage
 
-Use these agents for code review:
+When one of the Security Review Triggers above applies, use:
 
 | Agent | Purpose |
 |-------|---------|
