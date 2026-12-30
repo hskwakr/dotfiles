@@ -35,8 +35,7 @@
 ## ルールの優先順位
 
 `rules/common/` と言語別ルールが衝突したら、**言語別ルールが優先**する
-（specific が general を上書きする）。common 側で上書きされうる項目には
-「Language note」が付いている。
+（specific が general を上書きする）。
 
 ## rules / skills の実体
 
