@@ -41,9 +41,9 @@ git clone https://github.com/hskwakr/dotfiles.git
 
 `install.sh` symlinks file by file, so `~/.claude/rules/<lang>/<file>.md` points
 back at the repo. There is no per-language install step: every directory is
-placed, and `~/.claude/CLAUDE.md` decides which ones are loaded into every
-session (only `common/` and `custom/`; language directories are imported by the
-projects that need them).
+placed. Claude Code loads a rule without `paths` frontmatter in every session,
+and a rule with `paths` only when it works with a matching file, so every file
+in a language directory needs `paths`.
 
 > **Editing a rule edits the repo.** `~/.claude/rules/` holds symlinks, so a
 > change made there is a change to the dotfiles working tree. Commit it on the
@@ -70,8 +70,12 @@ To add support for a new language (e.g., `rust/`):
    - `patterns.md` — language-specific design patterns
    - `hooks.md` — PostToolUse hooks for formatters, linters, type checkers
    - `security.md` — secret management, security scanning tools
-3. Each file should start with:
+3. Each file should start with (adjust the glob to the language):
    ```
+   ---
+   paths:
+     - "**/*.rs"
+   ---
    > This file extends [common/xxx.md](../common/xxx.md) with <Language> specific content.
    ```
 4. Reference existing skills if available, or create new ones under `skills/`.
