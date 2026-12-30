@@ -7,6 +7,13 @@ paths:
   - "**/*.tsx"
   - "**/*.vue"
   - "**/*.svelte"
+  - "**/*.spec.ts"
+  - "**/*.spec.js"
+  - "**/*.test.ts"
+  - "**/*.test.js"
+  - "**/e2e/**/*.ts"
+  - "**/e2e/**/*.js"
+  - "**/playwright.config.*"
 ---
 > This file extends [common/testing.md](../common/testing.md) with web-specific testing content.
 

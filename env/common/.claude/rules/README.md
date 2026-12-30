@@ -25,8 +25,9 @@ rules/
 ```
 
 - **common/** contains universal principles — no language-specific code examples.
-- **custom/** holds rules that are not part of the upstream set. `~/.claude/CLAUDE.md`
-  imports these directly, alongside the ones it picks from `common/`.
+- **custom/** holds rules that are not part of the upstream set.
+- Files in `common/` and `custom/` have no `paths`, so they load in every session
+  whether or not `~/.claude/CLAUDE.md` imports them.
 - **Language directories** extend the common rules with framework-specific patterns, tools, and code examples. Each file references its common counterpart.
 
 ## Installation
@@ -42,8 +43,10 @@ git clone https://github.com/hskwakr/dotfiles.git
 `install.sh` symlinks file by file, so `~/.claude/rules/<lang>/<file>.md` points
 back at the repo. There is no per-language install step: every directory is
 placed. Claude Code loads a rule without `paths` frontmatter in every session,
-and a rule with `paths` only when it works with a matching file, so every file
-in a language directory needs `paths`.
+and a rule with `paths` only when it works with a matching file under the
+session's primary working directory, so every file in a language directory needs
+`paths`. For files in another repository, start Claude Code there or move the
+session with `/cd`.
 
 > **Editing a rule edits the repo.** `~/.claude/rules/` holds symlinks, so a
 > change made there is a change to the dotfiles working tree. Commit it on the
