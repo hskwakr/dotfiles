@@ -1,11 +1,5 @@
 # Agent Orchestration
 
-## Available Agents
-
-| Agent | Purpose | When to Use |
-|-------|---------|-------------|
-| security-reviewer | Security analysis | Before commits |
-
 ## Delegating to Subagents
 
 Each subagent re-establishes context and reports back, and you then read its report. Delegate when the payoff clearly exceeds that overhead.

@@ -23,6 +23,6 @@ if (!apiKey) {
 }
 ```
 
-## Agent Support
+## Security Review
 
-- Use **security-reviewer** skill for comprehensive security audits
+- Run `/security-review` when a trigger in [common/code-review.md](../common/code-review.md#security-review-triggers) applies
