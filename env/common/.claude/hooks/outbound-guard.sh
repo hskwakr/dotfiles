@@ -41,7 +41,7 @@ looks_outbound() {
     case $1 in
         *git*push*|*push*git*) return 0 ;;
         *"gh "*|*"gh	"*)     return 0 ;;
-        *"npm publish"*)        return 0 ;;
+        *npm*publish*)          return 0 ;;
     esac
     return 1
 }

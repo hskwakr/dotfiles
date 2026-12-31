@@ -333,6 +333,35 @@ t pass 'git remote set-url origin git@github.com:example-org/x.git'        "$TN"
 t pass 'git remote -v && git push'                                        "$TN"
 t pass 'git remote set-url origin git@github.com:example-org/x.git && git push https://github.com/hskwakr/task-notes.git main' "$TN"
 
+echo "== gh flags may come before the verb =="
+t ask  'gh pr -R example-org/work-repo merge 1'                           "$TN"
+t ask  'gh -R example-org/work-repo pr merge 1'                           "$TN"
+t ask  'gh pr --repo=example-org/work-repo merge 1'                       "$TN"
+t pass 'gh pr -R hskwakr/task-notes merge 1'                              "$ORG"
+t pass 'gh pr -R example-org/work-repo view 1'                            "$TN"
+
+echo "== a handled command must not vouch for the rest of the line =="
+t ask  'git status; nice git push'                                        "$TN"
+t ask  'git status && nice -n 10 gh pr merge 1 -R example-org/work-repo'  "$TN"
+t ask  'git status; nice npm publish'                                     "$TN"
+t pass 'git status; which gh jq'                                          "$TN"
+t pass 'for c in gh jq; do command -v $c; done; git status'               "$TN"
+t pass 'git status; grep -rn gh docs'                                     "$TN"
+
+echo "== git subtree and git lfs push too =="
+t ask  'git subtree push --prefix=a origin main'                          "$TN"
+t ask  'git subtree --prefix=a push origin main'                          "$TN"
+t ask  'git lfs push origin main'                                         "$TN"
+t pass 'git subtree pull --prefix=a origin main'                          "$TN"
+t pass 'git lfs pull'                                                     "$TN"
+
+echo "== npm flags may come before publish =="
+t ask  'npm --silent publish'                                             "$TN"
+t ask  'npm -w pkg publish'                                               "$TN"
+t ask  'npm --registry https://r.example.com publish'                     "$TN"
+t pass 'npm view publish'                                                 "$TN"
+t pass 'npm run publish-docs'                                             "$TN"
+
 echo "== a damaged analyser must not fall open (C3) =="
 # An empty or truncated .awk still parses and exits 0 with no output, which is
 # byte-for-byte what "nothing outbound here" looks like. Only the closing

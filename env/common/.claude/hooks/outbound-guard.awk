@@ -391,6 +391,11 @@ function handle_git(i, e,   j, sub_, path, remote, t, moved, rest, rj, rv) {
         if (t ~ /^(add|remove|rm|rename|set-url|set-head|set-branches)$/) remote_rewritten = 1
         return
     }
+    if (sub_ == "subtree" || sub_ == "lfs") {
+        for (j = j + 1; j <= e; j++)
+            if (T[j] == "push") { fail("git " sub_ " push: the guard does not read its target"); return }
+        return
+    }
     if (sub_ != "push") return
     # These move the repository out from under the working directory, the same
     # way GIT_DIR and GIT_WORK_TREE do, so they get the same answer.
@@ -502,9 +507,16 @@ function gh_api_endpoint(i, e,   j, t) {
     return ""
 }
 
-function handle_gh(i, e,   sub_, act, j, t, r, meth, ep, host) {
-    sub_ = (i + 1 <= e) ? T[i + 1] : ""
-    act = (i + 2 <= e) ? T[i + 2] : ""
+function handle_gh(i, e,   head, sub_, act, j, t, r, meth, ep, host) {
+    # Flags may come before the verb: `gh pr -R o/r merge 1`. From here on `i`
+    # is placed so that the verb is always at i + 2.
+    head = i; sub_ = ""; act = ""
+    for (j = i + 1; j <= e && act == ""; j++) {
+        if (T[j] == "-R" || T[j] == "--repo") { j++; continue }
+        if (T[j] ~ /^-/) continue
+        if (sub_ == "") { sub_ = T[j]; i = j - 1; if (sub_ == "api") break }
+        else { act = T[j]; i = j - 2 }
+    }
     if (sub_ == "api") {
         meth = gh_api_method(i + 2, e)
         # A GET reads, whichever repository it names, so the endpoint does not
@@ -559,7 +571,7 @@ function handle_gh(i, e,   sub_, act, j, t, r, meth, ep, host) {
         else { fail("gh issue transfer: cannot read a repository out of " t); return }
     }
 
-    r = gh_flag_repo(i + 2, e)
+    r = gh_flag_repo(head + 1, e)
     if (r == BAD) { fail("gh " sub_ " " act ": -R value uses a shell variable that cannot be resolved"); return }
     if (r == "") {
         r = gh_positional_url(i + 3, e)
@@ -583,6 +595,16 @@ function handle_gh(i, e,   sub_, act, j, t, r, meth, ep, host) {
     path_fact(eff_cwd == "" ? ENVIRON["GUARD_CWD"] : eff_cwd, "-", "gh " sub_ " " act)
 }
 
+# Whether `npm` at i runs publish. A word right after a flag may be that flag's
+# value (`npm -w pkg publish`), so it does not settle what the subcommand is.
+function npm_publishes(i, e,   j) {
+    for (j = i + 1; j <= e; j++) {
+        if (T[j] == "publish") return 1
+        if (T[j] !~ /^-/ && T[j - 1] !~ /^-/) return 0
+    }
+    return 0
+}
+
 function dispatch(i, e,   head) {
     head = basename(T[i])
     if (head == "cd") {
@@ -593,7 +615,7 @@ function dispatch(i, e,   head) {
         reached = 1; handle_git(i, e)
     } else if (head == "gh") {
         reached = 1; handle_gh(i, e)
-    } else if (head == "npm" && i + 1 <= e && T[i + 1] == "publish") {
+    } else if (head == "npm" && npm_publishes(i, e)) {
         reached = 1
         fail("npm publish: the target is a registry, not a repository")
     }
@@ -616,6 +638,22 @@ function scan_hidden(from, to, hpos,   j, t, head) {
         else if (hpos > 0 && j > hpos && head == "ssh" && looks_outbound(t))
             fail("ssh runs an outbound command on another host: " t)
     }
+}
+
+# `nice git push`: git, gh or npm as a word of its own behind a command that is
+# not known to front another. `gh` has to be followed by one of its subcommands,
+# or `which gh jq` would count.
+function fronts_outbound(i, e,   j, k, h, rest) {
+    for (j = i + 1; j < e; j++) {
+        h = basename(T[j])
+        if (h !~ /^(git|gh|npm)$/) continue
+        if (h == "gh" && !(T[j + 1] in READ) && T[j + 1] !~ /^(api|-R|--repo)/) continue
+        if (h == "npm" && npm_publishes(j, e)) return 1
+        rest = h
+        for (k = j + 1; k <= e; k++) rest = rest " " T[k]
+        if (looks_outbound(rest)) return 1
+    }
+    return 0
 }
 
 function walk(   i, e, j, head, astart, subdepth) {
@@ -650,6 +688,10 @@ function walk(   i, e, j, head, astart, subdepth) {
             for (j = i + 1; j <= e; j++)
                 if (basename(T[j]) ~ /^(git|gh|npm|cd)$/) { i = j; head = basename(T[j]); break }
         }
+        # The check at the very end only speaks when nothing on the whole line
+        # reached a handler, so `git status; nice git push` needs its own.
+        if (head !~ /^(git|gh|npm|cd)$/ && fronts_outbound(i, e))
+            fail(head ": the guard could not follow the outbound command behind it")
         dispatch(i, e)
         i = e + 1
     }
