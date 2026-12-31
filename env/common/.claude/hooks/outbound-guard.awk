@@ -7,7 +7,8 @@
 # Every uncertainty becomes ASK. Resolving wrongly would let an outbound command
 # through, so this file never guesses.
 #
-# Environment: GUARD_CWD (the hook's cwd), HOME.
+# Environment: GUARD_CWD (the hook's cwd), GUARD_NESTED (0 for the command
+# itself, more for text found inside it), HOME.
 
 function fail(reason) { print "ASK\t" reason; found = 1; reached = 1 }
 function nest(text, what) {
@@ -182,17 +183,23 @@ function scan_word(s, i,   n, c, depth) {
     return i
 }
 
-function skip_redir(s, i,   n, c) {
-    n = length(s)
+# Steps over a redirection. Sets unclear_redir unless it only reads, copies
+# a descriptor (`2>&1`) or discards. No target means `<(`, `>(` or `>|`.
+function skip_redir(s, i,   n, c, op, start) {
+    n = length(s); start = i; W_TEXT = ""
     while (i <= n) {
         c = substr(s, i, 1)
         if (c == "<" || c == ">" || c == "&" || c == "-" || c ~ /[0-9]/) { i++; continue }
         break
     }
+    op = substr(s, start, i - start)
     while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) i++
     c = substr(s, i, 1)
     if (i <= n && c != "" && c != "\n" && c != ";" && c != "&" && c != "|" &&
         c != "(" && c != ")" && c != "<" && c != ">") i = scan_word(s, i)
+    # A word after `2>&1` is the command or its argument, taken for a target.
+    if (op ~ /[<>]&[0-9-]+$/) { if (W_TEXT != "") unclear_redir = 1 }
+    else if (W_TEXT == "" || (op ~ />/ && W_TEXT != "/dev/null")) unclear_redir = 1
     return i
 }
 
@@ -362,79 +369,68 @@ function fronts_a_command(h) {
     return (h ~ /^(env|xargs|nohup|time|timeout|sudo|doas|command|builtin|exec)$/)
 }
 
-# These search for or print their arguments and never run them.
-function takes_text(h) {
-    return (h ~ /^(grep|egrep|fgrep|zgrep|rg|echo|printf)$/)
+# Commands that run neither their arguments nor their input. The list is what
+# lets a line through, so a command belongs here only when that is certain:
+# `less`, `awk` and `find` can all start another one.
+function runs_nothing(h) {
+    return (h ~ /^(grep|egrep|fgrep|rg|echo|printf|sed|head|tail|sort|uniq|wc|cut|tr|cat|nl|column|jq|ls|cd|pwd|test|\[|true|false)$/)
 }
 
-# These pass what they read on to the next command without running it.
-function filters_text(h) {
-    return (takes_text(h) || h ~ /^(sed|head|tail|sort|uniq|wc|cut|tr|cat|nl|column|less|jq|tee)$/)
-}
-
-# The token naming the command that really runs in i..e, past assignments,
-# keywords and the wrappers above. A wrapper option that takes a value stops it
-# early, on a name nothing recognises. Returns 0 when there is only assignments.
-function real_head(i, e) {
-    while (i <= e && (T[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || is_keyword(T[i]))) i++
-    if (i > e) return 0
-    while (i < e && fronts_a_command(basename(T[i]))) {
-        i++
-        while (i < e && T[i] ~ /^(-.*|[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=.*)$/) i++
+# Whether the options in tokens h+1..e keep that promise for the command `name`.
+function options_run_nothing(name, h, e,   j) {
+    # GNU sed runs its input for `e` and `s///e`. Only printing lines is safe.
+    if (name == "sed" && (h + 2 > e || T[h + 1] != "-n" || T[h + 2] !~ /^[0-9]+(,([0-9]+|\$))?p$/)) return 0
+    for (j = h + 1; j <= e; j++) {
+        if (name == "sed" && j > h + 2 && T[j] ~ /^-/) return 0
+        if (name == "rg" && T[j] ~ /^--(pre|hostname-bin)(=|$)/) return 0
+        if (name == "printf" && T[j] ~ /^-v/) return 0
+        if (name == "sort" && T[j] ~ /^(-[A-Za-z]*o|--[oc][a-z]*)/) return 0
     }
-    return i
-}
-
-# Whether the command in i..e, really named by token h, could run text that
-# another command on the line printed or wrote to a file.
-function may_run_text(i, e, h, piped,   j, name) {
-    if (h == 0) return piped
-    name = basename(T[h])
-    if (piped && (is_keyword(T[i]) || !filters_text(name))) return 1
-    if (T[h] ~ /[$`]/ || name == "source" || name == ".") return 1
-    if (T[h] ~ /\// && T[h] !~ /^\/(usr\/|opt\/homebrew\/)?(local\/)?bin\/[^\/]+$/) return 1
-    if (takes_text(name)) return 0
-    for (j = i; j <= e; j++) if (runs_a_string(basename(T[j]))) return 1
-    return 0
-}
-
-# Whether `span`, the raw arguments of the command at token h, is only text.
-# A newline means a quote may have swallowed the next command (`# don't`), and
-# substitutions run whatever they hold.
-function is_plain_text(span, h, e,   j) {
-    if (!takes_text(basename(T[h]))) return 0
-    if (index(span, "\n") > 0 || index(span, "`") > 0 || span ~ /\$\(/) return 0
-    if (span ~ /\$\{[^}]*['"]/) return 0
-    for (j = h + 1; j <= e; j++) if (T[j] ~ /^--(pre|hostname-bin)(=|$)/) return 0
     return 1
 }
 
-# `cmd` without the arguments that are only searched for or printed. Gives back
-# all of it when anything on the line could run that text after all.
-function without_plain_text(cmd,   i, e, h, piped, from, to, last, out) {
-    if (ansi_quote) return cmd
-    out = ""; last = 1; piped = 0; i = 1
+# Whether the simple command in tokens i..e runs nothing but itself. Of the
+# wrappers only two exact shapes are read, because an option value taken for
+# the command (`xargs -I echo sh`) hides the command that runs.
+function is_inert_command(i, e,   name) {
+    while (i <= e && is_keyword(T[i])) i++
+    if (i > e) return 1                                   # a bare `fi` or `}`
+    if (T[i] == "timeout" && T[i + 1] ~ /^[0-9.]+[smhd]?$/) i += 2
+    else if (T[i] == "xargs") {
+        i++
+        while (i <= e && T[i] ~ /^-(0|r|0r|r0)$/) i++
+        if (i <= e && T[i] !~ /^(grep|egrep|fgrep)$/) return 0
+    }
+    if (i > e) return 0
+    if (T[i] ~ /\// && T[i] !~ /^\/(usr\/|opt\/homebrew\/)?(local\/)?bin\/[^\/]+$/) return 0
+    name = basename(T[i])
+    return runs_nothing(name) && options_run_nothing(name, i, e)
+}
+
+# Whether nothing on the line can run the text it carries, so that `git push`
+# in it is only searched for or shown. Every command has to be known harmless:
+# listing the ways text gets run instead left a gap for each one not listed.
+# Text inside a nested command does not qualify, since what the outer command
+# does with its output is not visible from there.
+function only_handles_text(cmd,   i, e, to) {
+    if (ENVIRON["GUARD_NESTED"] != "0") return 0
+    if (ansi_quote || unclear_redir) return 0
+    if (index(cmd, "`") > 0 || cmd ~ /\$\(/ || cmd ~ /\$\{[^}]*['"]/) return 0
+    i = 1
     while (i <= ntok) {
         if (TOP[i]) {
-            if (T[i] == "|") piped = 1
-            else if (T[i] == "(" && piped) return cmd
+            if (T[i] == "(" && i > 1 && !TOP[i - 1]) return 0   # `echo() {...}`
             i++; continue
         }
         e = argv_end(i)
-        h = real_head(i, e)
-        if (may_run_text(i, e, h, piped)) return cmd
-        if (h > 0 && h < e) {
-            from = TP[h + 1]
-            to = (e < ntok) ? TP[e + 1] : length(cmd) + 1
-            if (is_plain_text(substr(cmd, from, to - from), h, e)) {
-                out = out substr(cmd, last, from - last)
-                last = to
-            }
-        }
-        piped = 0
+        if (!is_inert_command(i, e)) return 0
+        # A newline inside one command means a quote ran on past the end of its
+        # line (`# don't`) and may have swallowed the command after it.
+        to = (e < ntok) ? TP[e + 1] : length(cmd) + 1
+        if (index(substr(cmd, TP[i], to - TP[i]), "\n") > 0) return 0
         i = e + 1
     }
-    return out substr(cmd, last)
+    return 1
 }
 
 function handle_git(i, e,   j, sub_, path, remote, t, moved, rest, rj, rv) {
@@ -790,8 +786,8 @@ END {
     # an unknown wrapper, a string handed to another shell, something the
     # tokenizer walked past. The set of those cannot be finished by listing
     # them, so silence has to mean ask rather than mean nothing was there. The
-    # one exception is text that grep, echo and the like only handle as text.
-    if (!reached && looks_outbound(cmd) && looks_outbound(without_plain_text(cmd)))
+    # one exception is a line on which every command is known to run nothing.
+    if (!reached && looks_outbound(cmd) && !only_handles_text(cmd))
         print "ASK\tthe guard could not find the outbound command in this line"
 
     # Last line, always. A truncated or empty analyser still exits 0 with no
