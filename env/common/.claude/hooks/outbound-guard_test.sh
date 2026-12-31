@@ -137,6 +137,57 @@ t ask  'ssh box git push origin main'                                     "$TN"
 t ask  'timeout 120 rg -o "git -C \$W push" .'                            "$TN"
 t ask  'grep -c "git push" f.txt'                                         "$TN"
 
+echo "== one handled command does not speak for the rest of the line =="
+# The fallback above used to be switched off for the whole line by any git or
+# gh, reads included. Each command now has to be accounted for on its own.
+t ask  'git status; nice git push'                                        "$TN"
+t ask  'nice git push; git status'                                        "$TN"
+t ask  'gh pr view 1 && caffeinate -i git push origin main'               "$TN"
+t ask  'git fetch | parallel git push ::: a'                              "$TN"
+t ask  'git add . && find . -name x -exec git push \;'                    "$TN"
+t ask  'git status; nice npm publish'                                     "$TN"
+t ask  'git status; nice gh pr merge 1'                                   "$TN"
+t ask  'git status; nice git "push"'                                      "$TN"
+t ask  'git push; nice git push'                                          "$TN"
+t ask  'S=$(gh pr view 1); nice git push'                                 "$TN"
+t ask  'bash -c "git status; nice git push"'                              "$TN"
+t ask  'git status; timeout 9 bash -c "git push"'                         "$TN"
+t ask  "$(printf 'git status\nnice git \\\n  push')"                    "$TN"
+# Reading a substitution accounts for the inside of it, not for the push around it.
+t ask  'bash -c "git push origin $(git branch --show-current)"'           "$ORG"
+t pass 'bash -c "git push origin $(git branch --show-current)"'           "$TN"
+t ask  'bash -c "n=$(gh pr view 1); git push"'                            "$ORG"
+t pass 'bash -c "n=$(gh pr view 1); gh pr list"'                          "$ORG"
+t ask  'git status; nice bash -c "git push origin $(gh pr view 1)"'       "$TN"
+# The string and the substitution in it are both read: the second pass can split
+# a substitution at nested quotes, or drop one that feeds a redirection.
+t ask  'bash -c '"'"'U="$(gh pr create --title "Fix bug" -R example-org/x)"; echo "$U"'"'" "$TN"
+t ask  'bash -c '"'"'n="$(gh api repos/o/r/issues -H "Accept: a/b" -f title=x)"'"'" "$TN"
+t ask  'bash -c '"'"'git fetch; jq . <<< "$(gh api -X POST repos/o/r/issues -f a=x)"'"'" "$TN"
+# What a handler took is accounted for, whatever its arguments say.
+t pass 'git commit -m "run git push"'                                     "$ORG"
+t pass 'git add . && git commit -m "then: nice git push" && git status'   "$ORG"
+t pass 'git log --grep "git push" | head -5'                              "$ORG"
+t pass 'MSG="run git push" git commit -m x'                               "$ORG"
+t pass 'timeout 30 git commit -m "run git push"'                          "$ORG"
+t pass 'gh pr comment 1 --body "run git push" -R hskwakr/task-notes'      "$ORG"
+t pass 'git status; echo "$(gh pr view 1 --json title)"'                  "$ORG"
+t pass 'git status; bash -c "gh pr view 1"'                               "$ORG"
+# Commands are judged one at a time, so words from two of them never add up.
+t pass 'ls .git/hooks; git status; docker push image'                     "$ORG"
+t pass 'which gh && gh pr view 1'                                         "$ORG"
+
+echo "== a comment runs nothing, but the line after it does =="
+t pass "$(printf '# then git push\ngit status')"                          "$ORG"
+t pass "$(printf 'git status\nls # before git push\ngit diff')"           "$ORG"
+# An apostrophe in a comment opens a quote that swallows the next lines.
+t ask  "$(printf "git status # what's new\nnice git push")"               "$TN"
+t ask  "$(printf "git status\n# don't wait\ngit push")"                   "$ORG"
+t ask  "$(printf "bash -c \"git status\n# don't wait\nnice git push\"")"  "$TN"
+# A `#` inside an expansion the tokenizer split at a space opens no comment.
+t ask  'git status; nice -n ${N/ #/} git push'                            "$TN"
+t ask  'git status; nice -n "$(echo "a #1")" git push'                    "$TN"
+
 echo "== a command substitution in an assignment still runs (A1) =="
 t ask  'PR_URL=$(gh pr create -R example-org/work-repo --title x)' "$TN"
 t pass 'S=$(gh pr view 78 --json mergeable -q .mergeable)'                "$TN"
