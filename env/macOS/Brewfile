@@ -25,11 +25,11 @@ brew "tree"
 brew "uv"
 brew "satococoa/tap/wtp", trusted: true
 cask "codex"
-cask "cursor"
 cask "discord"
 cask "drawio"
 cask "font-fira-mono-nerd-font"
 cask "ghostty"
+cask "grok-build-app"
 cask "stablyai/orca/orca", trusted: true
 cask "slack"
 cask "tailscale-app"
