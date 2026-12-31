@@ -27,6 +27,13 @@ function inner_of(t,   s) {
     }
     return s
 }
+
+# What inner_of() leaves behind: the text around the substitution.
+function outside_of(t,   s, k) {
+    s = inner_of(t)
+    k = index(t, s)
+    return substr(t, 1, k - 1) " " substr(t, k + length(s))
+}
 function repo_fact(host, nwo, what) { print "REPO\t" host "\t" nwo "\t" what; found = 1 }
 function path_fact(dir, remote, what) { print "PATH\t" dir "\t" remote "\t" what; found = 1; found_path = 1 }
 
@@ -286,7 +293,7 @@ function detect_control(   i) {
 function looks_outbound(s) {
     return (s ~ /(^|[^A-Za-z0-9_-])git([^A-Za-z0-9_-].*)?[ \t]push([^A-Za-z0-9_-]|$)/ ||
             s ~ /(^|[^A-Za-z0-9_-])gh[ \t]/ ||
-            s ~ /(^|[^A-Za-z0-9_-])npm[ \t]+publish([^A-Za-z0-9_-]|$)/)
+            s ~ /(^|[^A-Za-z0-9_-])npm([ \t]+-[^ \t]+([ \t]+[^- \t][^ \t]*)?)*[ \t]+publish([^A-Za-z0-9_-]|$)/)
 }
 
 function basename(p) { sub(/^.*\//, "", p); return p }
@@ -605,6 +612,8 @@ function npm_publishes(i, e,   j) {
     return 0
 }
 
+# Hands the command in tokens i..e to whatever knows how to read it. Returns 1
+# when a handler took it, so that the caller can account for those tokens.
 function dispatch(i, e,   head) {
     head = basename(T[i])
     if (head == "cd") {
@@ -612,12 +621,77 @@ function dispatch(i, e,   head) {
     } else if (head == "pushd" || head == "popd") {
         eff_cwd = BAD
     } else if (head == "git") {
-        reached = 1; handle_git(i, e)
+        reached = 1; handle_git(i, e); return 1
     } else if (head == "gh") {
-        reached = 1; handle_gh(i, e)
+        reached = 1; handle_gh(i, e); return 1
     } else if (head == "npm" && npm_publishes(i, e)) {
         reached = 1
         fail("npm publish: the target is a registry, not a repository")
+        return 1
+    }
+    return 0
+}
+
+# ------------------------------------------------- what nobody accounted for
+# The first token in from..to that opens a comment, or to + 1. scan_word splits
+# `${x/ #/}` and `"$(echo "a #1")"` at the space, so a `#` that follows an
+# unclosed expansion is not one.
+function comment_start(from, to,   j, before) {
+    before = ""
+    for (j = from; j <= to; j++) {
+        if (substr(cmd, TP[j], 1) == "#" && before !~ /\$[({][^)}]*$/) return j
+        before = before " " T[j]
+    }
+    return to + 1
+}
+
+# Marks the tokens from..to as read by a handler, or handed back for a second
+# pass. A trailing comment is left out: a handler never looks at one, and an
+# apostrophe in it can have swallowed the lines that follow.
+function account(from, to,   j, stop) {
+    stop = comment_start(from, to)
+    for (j = from; j < stop; j++) ACCOUNTED[j] = 1
+}
+
+# The words of the command in tokens from..to that nobody accounted for. A
+# comment is dropped up to the end of its line; `;` counts as one because
+# nest() writes newlines that way.
+function unaccounted_text(from, to,   j, t, out, stop, past_comment) {
+    out = ""; past_comment = 0
+    stop = comment_start(from, to)
+    for (j = from; j <= to; j++) {
+        if (ACCOUNTED[j]) continue
+        t = T[j]
+        if (j >= stop && !past_comment) {
+            if (!match(t, /[\n;]/)) continue
+            t = substr(t, RSTART + 1)
+            past_comment = 1
+        }
+        out = out (out == "" ? "" : " ") t
+    }
+    return out
+}
+
+# Asks about each command that still reads as outbound once the accounted
+# tokens are gone: an unknown wrapper (nice, parallel, find -exec) sharing the
+# line with a git or gh the walk did read.
+#
+# `echo` and `grep` name a push far more often than they hide one, so of those
+# only what follows a comment is read. That withholds asks this function would
+# add, never one from elsewhere: `grep "git push"` with no git or gh beside it
+# still asks.
+function ask_unaccounted(   i, e, h, text) {
+    for (i = 1; i <= ntok; i = e + 1) {
+        if (TOP[i]) { e = i; continue }
+        e = argv_end(i)
+        h = i
+        while (h < e && (T[h] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || is_keyword(T[h]))) h++
+        if (basename(T[h]) ~ /^(echo|printf|grep|egrep|fgrep|rg|which|type|man)$/) {
+            text = unaccounted_text(comment_start(i, e), e)
+        } else text = unaccounted_text(i, e)
+        if (!looks_outbound(text)) continue
+        gsub(/[\t\n]/, " ", text)
+        print "ASK\tthe guard could not tell what this part of the line runs: " text
     }
 }
 
@@ -625,14 +699,18 @@ function dispatch(i, e,   head) {
 # rather than pattern-matching it, so that a read-only `$(gh pr view ...)` is
 # not mistaken for a write. `hpos` is the head of the command, or 0 when the
 # range holds nothing but assignments.
-function scan_hidden(from, to, hpos,   j, t, head) {
+function scan_hidden(from, to, hpos,   j, t, head, has_sub) {
     head = (hpos > 0) ? basename(T[hpos]) : ""
     for (j = from; j <= to; j++) {
         t = T[j]
-        if ((t ~ /\$\(/ || index(t, "`") > 0) && looks_outbound(t))
-            nest(inner_of(t), "a command substitution")
-        else if (hpos > 0 && j > hpos && runs_a_string(head) && looks_outbound(t))
-            nest(t, head " runs this")
+        has_sub = (t ~ /\$\(/ || index(t, "`") > 0)
+        if (has_sub && looks_outbound(t)) nest(inner_of(t), "a command substitution")
+        # The string goes back whole as well: `bash -c "git push $(...)"` pushes
+        # outside the substitution.
+        if (hpos > 0 && j > hpos && runs_a_string(head) && looks_outbound(t)) {
+            nest(t, head " runs this"); ACCOUNTED[j] = 1
+        }
+        else if (has_sub && looks_outbound(t)) ACCOUNTED[j] = !looks_outbound(outside_of(t))
         # A remote shell runs somewhere this machine knows nothing about,
         # so the local working directory says nothing about the target.
         else if (hpos > 0 && j > hpos && head == "ssh" && looks_outbound(t))
@@ -640,23 +718,8 @@ function scan_hidden(from, to, hpos,   j, t, head) {
     }
 }
 
-# `nice git push`: git, gh or npm as a word of its own behind a command that is
-# not known to front another. `gh` has to be followed by one of its subcommands,
-# or `which gh jq` would count.
-function fronts_outbound(i, e,   j, k, h, rest) {
-    for (j = i + 1; j < e; j++) {
-        h = basename(T[j])
-        if (h !~ /^(git|gh|npm)$/) continue
-        if (h == "gh" && !(T[j + 1] in READ) && T[j + 1] !~ /^(api|-R|--repo)/) continue
-        if (h == "npm" && npm_publishes(j, e)) return 1
-        rest = h
-        for (k = j + 1; k <= e; k++) rest = rest " " T[k]
-        if (looks_outbound(rest)) return 1
-    }
-    return 0
-}
-
-function walk(   i, e, j, head, astart, subdepth) {
+# Goes through the commands of the line in order, following `cd` as it goes.
+function walk(   i, e, j, head, astart, subdepth, hpos) {
     eff_cwd = ""
     i = 1
     subdepth = 0
@@ -680,6 +743,7 @@ function walk(   i, e, j, head, astart, subdepth) {
             continue
         }
         e = argv_end(i)
+        hpos = i
         head = basename(T[i])
         scan_hidden(astart, e, i)
         # `sudo git push`, `timeout 30 gh pr merge`: the real command sits further
@@ -688,11 +752,11 @@ function walk(   i, e, j, head, astart, subdepth) {
             for (j = i + 1; j <= e; j++)
                 if (basename(T[j]) ~ /^(git|gh|npm|cd)$/) { i = j; head = basename(T[j]); break }
         }
-        # The check at the very end only speaks when nothing on the whole line
-        # reached a handler, so `git status; nice git push` needs its own.
-        if (head !~ /^(git|gh|npm|cd)$/ && fronts_outbound(i, e))
-            fail(head ": the guard could not follow the outbound command behind it")
-        dispatch(i, e)
+        # A wrapper's own words stay unaccounted: they may be hiding something.
+        if (dispatch(i, e)) {
+            account(astart, hpos - 1)
+            account(i, e)
+        }
         i = e + 1
     }
 }
@@ -750,12 +814,15 @@ END {
     if (found_path && remote_rewritten)
         print "ASK\tthe command changes a remote before it pushes, so the configuration the guard read is not the one git will use"
 
-    # Nothing here reached a handler, yet the text still reads as outbound:
-    # an unknown wrapper, a string handed to another shell, something the
-    # tokenizer walked past. The set of those cannot be finished by listing
-    # them, so silence has to mean ask rather than mean nothing was there.
+    # Something here reached no handler, yet still reads as outbound: an unknown
+    # wrapper, a string handed to another shell, something the tokenizer walked
+    # past. The set of those cannot be finished by listing them, so silence has
+    # to mean ask rather than mean nothing was there. With no handler reached at
+    # all, the raw text is matched too, redirections included.
     if (!reached && looks_outbound(cmd))
         print "ASK\tthe guard could not find the outbound command in this line"
+    else
+        ask_unaccounted()
 
     # Last line, always. A truncated or empty analyser still exits 0 with no
     # output, which the caller would otherwise read as "nothing outbound here".
