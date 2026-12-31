@@ -7,8 +7,7 @@
 # Every uncertainty becomes ASK. Resolving wrongly would let an outbound command
 # through, so this file never guesses.
 #
-# Environment: GUARD_CWD (the hook's cwd), GUARD_NESTED (0 for the command
-# itself, more for text found inside it), HOME.
+# Environment: GUARD_CWD (the hook's cwd), HOME.
 
 function fail(reason) { print "ASK\t" reason; found = 1; reached = 1 }
 function nest(text, what) {
@@ -138,9 +137,6 @@ function scan_word(s, i,   n, c, depth) {
         if (c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" ||
             c == "|" || c == "(" || c == ")" || c == "<" || c == ">") break
         if (c == "\\") { W_TEXT = W_TEXT substr(s, i + 1, 1); i += 2; continue }
-        # $'...' honours \' but this reads it as '...', so word boundaries after
-        # one cannot be trusted.
-        if (c == "$" && substr(s, i + 1, 1) == "'") ansi_quote = 1
         if (c == "'") {
             i++
             while (i <= n && substr(s, i, 1) != "'") {
@@ -183,23 +179,17 @@ function scan_word(s, i,   n, c, depth) {
     return i
 }
 
-# Steps over a redirection. Sets unclear_redir unless it only reads, copies
-# a descriptor (`2>&1`) or discards. No target means `<(`, `>(` or `>|`.
-function skip_redir(s, i,   n, c, op, start) {
-    n = length(s); start = i; W_TEXT = ""
+function skip_redir(s, i,   n, c) {
+    n = length(s)
     while (i <= n) {
         c = substr(s, i, 1)
         if (c == "<" || c == ">" || c == "&" || c == "-" || c ~ /[0-9]/) { i++; continue }
         break
     }
-    op = substr(s, start, i - start)
     while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) i++
     c = substr(s, i, 1)
     if (i <= n && c != "" && c != "\n" && c != ";" && c != "&" && c != "|" &&
         c != "(" && c != ")" && c != "<" && c != ">") i = scan_word(s, i)
-    # A word after `2>&1` is the command or its argument, taken for a target.
-    if (op ~ /[<>]&[0-9-]+$/) { if (W_TEXT != "") unclear_redir = 1 }
-    else if (W_TEXT == "" || (op ~ />/ && W_TEXT != "/dev/null")) unclear_redir = 1
     return i
 }
 
@@ -367,70 +357,6 @@ function runs_a_string(h) {
 # `timeout 120 rg 'git push'` must not be read as a push.
 function fronts_a_command(h) {
     return (h ~ /^(env|xargs|nohup|time|timeout|sudo|doas|command|builtin|exec)$/)
-}
-
-# Commands that run neither their arguments nor their input. The list is what
-# lets a line through, so a command belongs here only when that is certain:
-# `less`, `awk` and `find` can all start another one.
-function runs_nothing(h) {
-    return (h ~ /^(grep|egrep|fgrep|rg|echo|printf|sed|head|tail|sort|uniq|wc|cut|tr|cat|nl|column|jq|ls|cd|pwd|test|\[|true|false)$/)
-}
-
-# Whether the options in tokens h+1..e keep that promise for the command `name`.
-function options_run_nothing(name, h, e,   j) {
-    # GNU sed runs its input for `e` and `s///e`. Only printing lines is safe.
-    if (name == "sed" && (h + 2 > e || T[h + 1] != "-n" || T[h + 2] !~ /^[0-9]+(,([0-9]+|\$))?p$/)) return 0
-    for (j = h + 1; j <= e; j++) {
-        if (name == "sed" && j > h + 2 && T[j] ~ /^-/) return 0
-        if (name == "rg" && T[j] ~ /^--(pre|hostname-bin)(=|$)/) return 0
-        if (name == "printf" && T[j] ~ /^-v/) return 0
-        if (name == "sort" && T[j] ~ /^(-[A-Za-z]*o|--[oc][a-z]*)/) return 0
-    }
-    return 1
-}
-
-# Whether the simple command in tokens i..e runs nothing but itself. Of the
-# wrappers only two exact shapes are read, because an option value taken for
-# the command (`xargs -I echo sh`) hides the command that runs.
-function is_inert_command(i, e,   name) {
-    while (i <= e && is_keyword(T[i])) i++
-    if (i > e) return 1                                   # a bare `fi` or `}`
-    if (T[i] == "timeout" && T[i + 1] ~ /^[0-9.]+[smhd]?$/) i += 2
-    else if (T[i] == "xargs") {
-        i++
-        while (i <= e && T[i] ~ /^-(0|r|0r|r0)$/) i++
-        if (i <= e && T[i] !~ /^(grep|egrep|fgrep)$/) return 0
-    }
-    if (i > e) return 0
-    if (T[i] ~ /\// && T[i] !~ /^\/(usr\/|opt\/homebrew\/)?(local\/)?bin\/[^\/]+$/) return 0
-    name = basename(T[i])
-    return runs_nothing(name) && options_run_nothing(name, i, e)
-}
-
-# Whether nothing on the line can run the text it carries, so that `git push`
-# in it is only searched for or shown. Every command has to be known harmless:
-# listing the ways text gets run instead left a gap for each one not listed.
-# Text inside a nested command does not qualify, since what the outer command
-# does with its output is not visible from there.
-function only_handles_text(cmd,   i, e, to) {
-    if (ENVIRON["GUARD_NESTED"] != "0") return 0
-    if (ansi_quote || unclear_redir) return 0
-    if (index(cmd, "`") > 0 || cmd ~ /\$\(/ || cmd ~ /\$\{[^}]*['"]/) return 0
-    i = 1
-    while (i <= ntok) {
-        if (TOP[i]) {
-            if (T[i] == "(" && i > 1 && !TOP[i - 1]) return 0   # `echo() {...}`
-            i++; continue
-        }
-        e = argv_end(i)
-        if (!is_inert_command(i, e)) return 0
-        # A newline inside one command means a quote ran on past the end of its
-        # line (`# don't`) and may have swallowed the command after it.
-        to = (e < ntok) ? TP[e + 1] : length(cmd) + 1
-        if (index(substr(cmd, TP[i], to - TP[i]), "\n") > 0) return 0
-        i = e + 1
-    }
-    return 1
 }
 
 function handle_git(i, e,   j, sub_, path, remote, t, moved, rest, rj, rv) {
@@ -785,9 +711,8 @@ END {
     # Nothing here reached a handler, yet the text still reads as outbound:
     # an unknown wrapper, a string handed to another shell, something the
     # tokenizer walked past. The set of those cannot be finished by listing
-    # them, so silence has to mean ask rather than mean nothing was there. The
-    # one exception is a line on which every command is known to run nothing.
-    if (!reached && looks_outbound(cmd) && !only_handles_text(cmd))
+    # them, so silence has to mean ask rather than mean nothing was there.
+    if (!reached && looks_outbound(cmd))
         print "ASK\tthe guard could not find the outbound command in this line"
 
     # Last line, always. A truncated or empty analyser still exits 0 with no

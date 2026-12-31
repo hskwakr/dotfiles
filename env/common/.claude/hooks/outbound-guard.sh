@@ -236,7 +236,7 @@ classify() {
     local -a rows
 
     VERDICT=""; REASON=""
-    facts=$(printf '%s' "$cmd" | GUARD_CWD="$cwd" GUARD_NESTED="$depth" awk -f "$ANALYZER" 2>/dev/null) || {
+    facts=$(printf '%s' "$cmd" | GUARD_CWD="$cwd" awk -f "$ANALYZER" 2>/dev/null) || {
         VERDICT="ask"; REASON="the guard could not analyse the command"; return 0; }
 
     # An analyser that is empty or truncated mid-file still exits 0 with no
@@ -341,7 +341,7 @@ run_explain() {
     printf 'command : %s\ncwd     : %s\n' "$cmd" "$cwd"
     printf 'coarse  : %s\n' "$(looks_outbound "$cmd" && echo "outbound-looking" || echo "not outbound")"
     printf 'facts   :\n'
-    printf '%s' "$cmd" | GUARD_CWD="$cwd" GUARD_NESTED=0 awk -f "$ANALYZER" | grep -v '^END$' | sed 's/^/          /'
+    printf '%s' "$cmd" | GUARD_CWD="$cwd" awk -f "$ANALYZER" | grep -v '^END$' | sed 's/^/          /'
     classify "$cmd" "$cwd"
     printf 'verdict : %s\n' "$VERDICT"
     [ "$VERDICT" = "ask" ] && printf 'reason  : %s\n' "$REASON"
