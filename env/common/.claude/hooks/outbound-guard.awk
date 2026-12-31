@@ -137,6 +137,9 @@ function scan_word(s, i,   n, c, depth) {
         if (c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" ||
             c == "|" || c == "(" || c == ")" || c == "<" || c == ">") break
         if (c == "\\") { W_TEXT = W_TEXT substr(s, i + 1, 1); i += 2; continue }
+        # $'...' honours \' but this reads it as '...', so word boundaries after
+        # one cannot be trusted.
+        if (c == "$" && substr(s, i + 1, 1) == "'") ansi_quote = 1
         if (c == "'") {
             i++
             while (i <= n && substr(s, i, 1) != "'") {
@@ -357,6 +360,81 @@ function runs_a_string(h) {
 # `timeout 120 rg 'git push'` must not be read as a push.
 function fronts_a_command(h) {
     return (h ~ /^(env|xargs|nohup|time|timeout|sudo|doas|command|builtin|exec)$/)
+}
+
+# These search for or print their arguments and never run them.
+function takes_text(h) {
+    return (h ~ /^(grep|egrep|fgrep|zgrep|rg|echo|printf)$/)
+}
+
+# These pass what they read on to the next command without running it.
+function filters_text(h) {
+    return (takes_text(h) || h ~ /^(sed|head|tail|sort|uniq|wc|cut|tr|cat|nl|column|less|jq|tee)$/)
+}
+
+# The token naming the command that really runs in i..e, past assignments,
+# keywords and the wrappers above. A wrapper option that takes a value stops it
+# early, on a name nothing recognises. Returns 0 when there is only assignments.
+function real_head(i, e) {
+    while (i <= e && (T[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || is_keyword(T[i]))) i++
+    if (i > e) return 0
+    while (i < e && fronts_a_command(basename(T[i]))) {
+        i++
+        while (i < e && T[i] ~ /^(-.*|[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=.*)$/) i++
+    }
+    return i
+}
+
+# Whether the command in i..e, really named by token h, could run text that
+# another command on the line printed or wrote to a file.
+function may_run_text(i, e, h, piped,   j, name) {
+    if (h == 0) return piped
+    name = basename(T[h])
+    if (piped && (is_keyword(T[i]) || !filters_text(name))) return 1
+    if (T[h] ~ /[$`]/ || name == "source" || name == ".") return 1
+    if (T[h] ~ /\// && T[h] !~ /^\/(usr\/|opt\/homebrew\/)?(local\/)?bin\/[^\/]+$/) return 1
+    if (takes_text(name)) return 0
+    for (j = i; j <= e; j++) if (runs_a_string(basename(T[j]))) return 1
+    return 0
+}
+
+# Whether `span`, the raw arguments of the command at token h, is only text.
+# A newline means a quote may have swallowed the next command (`# don't`), and
+# substitutions run whatever they hold.
+function is_plain_text(span, h, e,   j) {
+    if (!takes_text(basename(T[h]))) return 0
+    if (index(span, "\n") > 0 || index(span, "`") > 0 || span ~ /\$\(/) return 0
+    if (span ~ /\$\{[^}]*['"]/) return 0
+    for (j = h + 1; j <= e; j++) if (T[j] ~ /^--(pre|hostname-bin)(=|$)/) return 0
+    return 1
+}
+
+# `cmd` without the arguments that are only searched for or printed. Gives back
+# all of it when anything on the line could run that text after all.
+function without_plain_text(cmd,   i, e, h, piped, from, to, last, out) {
+    if (ansi_quote) return cmd
+    out = ""; last = 1; piped = 0; i = 1
+    while (i <= ntok) {
+        if (TOP[i]) {
+            if (T[i] == "|") piped = 1
+            else if (T[i] == "(" && piped) return cmd
+            i++; continue
+        }
+        e = argv_end(i)
+        h = real_head(i, e)
+        if (may_run_text(i, e, h, piped)) return cmd
+        if (h > 0 && h < e) {
+            from = TP[h + 1]
+            to = (e < ntok) ? TP[e + 1] : length(cmd) + 1
+            if (is_plain_text(substr(cmd, from, to - from), h, e)) {
+                out = out substr(cmd, last, from - last)
+                last = to
+            }
+        }
+        piped = 0
+        i = e + 1
+    }
+    return out substr(cmd, last)
 }
 
 function handle_git(i, e,   j, sub_, path, remote, t, moved, rest, rj, rv) {
@@ -711,8 +789,9 @@ END {
     # Nothing here reached a handler, yet the text still reads as outbound:
     # an unknown wrapper, a string handed to another shell, something the
     # tokenizer walked past. The set of those cannot be finished by listing
-    # them, so silence has to mean ask rather than mean nothing was there.
-    if (!reached && looks_outbound(cmd))
+    # them, so silence has to mean ask rather than mean nothing was there. The
+    # one exception is text that grep, echo and the like only handle as text.
+    if (!reached && looks_outbound(cmd) && looks_outbound(without_plain_text(cmd)))
         print "ASK\tthe guard could not find the outbound command in this line"
 
     # Last line, always. A truncated or empty analyser still exits 0 with no

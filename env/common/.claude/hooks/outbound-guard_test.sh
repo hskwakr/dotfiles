@@ -132,10 +132,49 @@ t ask  'nice -n 10 git push'                                              "$TN"
 t ask  'parallel git push ::: a'                                          "$TN"
 t ask  'find . -name x -exec git push \;'                                 "$TN"
 t ask  'ssh box git push origin main'                                     "$TN"
-# The cost of that rule: prose naming a push now asks. Measured at 16 commands
-# in 17,282 of recorded history, against 64 the guard already asked about.
-t ask  'timeout 120 rg -o "git -C \$W push" .'                            "$TN"
-t ask  'grep -c "git push" f.txt'                                         "$TN"
+
+echo "== text a command only searches for or prints (#111) =="
+# grep, rg, echo and printf never run their arguments. Asking about them cost
+# one dialog at a desk, and hours when a Workflow subagent hit it unattended.
+t pass 'grep -n "^# --- G: gh call\|^def test_" tests/x.py | sed -n 1,80p' "$PLAIN"
+t pass 'grep -n '"'"'gh pr$'"'"' x.py'                                    "$PLAIN"
+t pass 'grep -c "git push" f.txt'                                         "$PLAIN"
+t pass 'rg "git push" .'                                                  "$PLAIN"
+t pass 'echo "gh is fine"'                                                "$PLAIN"
+t pass 'echo gh is fine'                                                  "$PLAIN"
+t pass 'printf "run git push\n" >> notes.md'                              "$PLAIN"
+t pass 'timeout 120 rg -o "git -C \$W push" .'                            "$PLAIN"
+t pass 'ls | xargs grep -l "gh pr"'                                       "$PLAIN"
+t pass 'if grep -q "gh pr" f; then echo "uses gh now"; fi'                "$PLAIN"
+t pass 'cd src && /usr/bin/grep -rn "npm publish" . | head -5 | wc -l'    "$PLAIN"
+t pass 'N=$(grep -c "git push" f.txt)'                                    "$PLAIN"
+
+# The same text still asks when something on the line could run it.
+t ask  'echo "git push" | bash'                                           "$PLAIN"
+t ask  'echo "git push" |& bash'                                          "$PLAIN"
+t ask  'echo "git push" | cat | sudo sh'                                  "$PLAIN"
+t ask  '(echo "git push") | bash'                                         "$PLAIN"
+t ask  '{ echo "git push"; } | parallel'                                  "$PLAIN"
+t ask  'echo "git push" | (cat | at now)'                                 "$PLAIN"
+t ask  'echo "git push" | while read -r c; do $c; done'                   "$PLAIN"
+t ask  'grep -oh "git push" f | xargs -I{} sh -c {}'                      "$PLAIN"
+t ask  'echo "git push" > x.sh; bash x.sh'                                "$PLAIN"
+t ask  'echo "git push" > x.sh; . x.sh'                                   "$PLAIN"
+t ask  'echo "git push" > x.sh; chmod +x x.sh; ./x.sh'                    "$PLAIN"
+t ask  'printf -v C "git push"; $C'                                       "$PLAIN"
+t ask  'echo "git push" > >(bash)'                                        "$PLAIN"
+t ask  'rg --pre "git push" x .'                                          "$PLAIN"
+# Quoted text belongs to whatever command receives it, known or not.
+t ask  'parallel "git push" ::: a'                                        "$PLAIN"
+t ask  'trap "git push" EXIT'                                             "$PLAIN"
+t ask  'echo "gh is fine"; caffeinate -i git push'                        "$PLAIN"
+t ask  'C="git push"; echo "gh is fine"'                                  "$PLAIN"
+# A quote the tokenizer misreads can swallow the command after it, so these
+# must not be dropped along with the echo or grep they seem to belong to.
+t ask  "$(printf "grep x f # don't\ncaffeinate git push\necho 'y'")"      "$PLAIN"
+t ask  'echo $'"'"'it\'"'"'s'"'"'; caffeinate git push; echo '"'"'x'"'"  "$PLAIN"
+t ask  'grep x <<< "$(caffeinate git push)"'                              "$PLAIN"
+t ask  'echo "$(caffeinate git push)"'                                    "$PLAIN"
 
 echo "== a command substitution in an assignment still runs (A1) =="
 t ask  'PR_URL=$(gh pr create -R example-org/work-repo --title x)' "$TN"
