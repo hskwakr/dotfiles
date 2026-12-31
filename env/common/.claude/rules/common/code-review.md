@@ -38,7 +38,7 @@ Before marking code complete:
 
 ## Security Review Triggers
 
-**STOP and use security-reviewer agent when:**
+**STOP and run `/security-review` after committing, before pushing or opening a pull request, when the change touches:**
 
 - Authentication or authorization code
 - User input handling
@@ -48,6 +48,13 @@ Before marking code complete:
 - Cryptographic operations
 - Payment or financial code
 
+`/security-review` reads only `git diff origin/HEAD...`:
+
+- Uncommitted changes are not reviewed. Commit first, and run it again if you commit more changes that match the triggers.
+- It does not report problems in existing code, and it skips some categories such as rate limiting. The checklist in [security.md](security.md) still applies.
+- If it fails because `origin/HEAD` is missing, run `git remote set-head origin -a` and retry.
+- If you cannot invoke it yourself, ask the user to run it. Do not treat the review as done.
+
 ## Review Severity Levels
 
 | Level | Meaning | Action |
@@ -56,14 +63,6 @@ Before marking code complete:
 | HIGH | Bug or significant quality issue | **WARN** - Should fix before merge |
 | MEDIUM | Maintainability concern | **INFO** - Consider fixing |
 | LOW | Style or minor suggestion | **NOTE** - Optional |
-
-## Agent Usage
-
-When one of the Security Review Triggers above applies, use:
-
-| Agent | Purpose |
-|-------|---------|
-| **security-reviewer** | Security vulnerabilities, OWASP Top 10 |
 
 ## Review Workflow
 

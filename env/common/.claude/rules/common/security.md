@@ -23,7 +23,7 @@ Before ANY commit:
 
 If security issue found:
 1. STOP immediately
-2. Use **security-reviewer** agent
+2. Assess the impact yourself: what is exposed, and which code paths reach it. `/security-review` covers only the branch diff, so it does not replace this step
 3. Fix CRITICAL issues before continuing
 4. Rotate any exposed secrets
 5. Review entire codebase for similar issues
